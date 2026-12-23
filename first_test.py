@@ -1,15 +1,17 @@
+import time
 from collections import deque
 from ultralytics import YOLO
 import cv2
 from risk import risk_score, risk_level
+from db import init_db, log_event
 
 model = YOLO("best.pt")
 cap = cv2.VideoCapture(0)
+init_db()
 
 # Restricted zone: left, top, right, bottom
 ZX1, ZY1, ZX2, ZY2 = 320, 0, 640, 480
 
-# colors are (blue, green, red)
 COLORS = {
     "LOW": (0, 200, 0),
     "MEDIUM": (0, 255, 255),
@@ -17,7 +19,9 @@ COLORS = {
     "CRITICAL": (0, 0, 255),
 }
 
-recent = deque(maxlen=10)   # remembers the last 10 frames to reduce flicker
+recent = deque(maxlen=10)
+last_log_time = 0          # when we last saved an event
+LOG_EVERY = 5              # seconds between saved events
 
 
 def center_inside(inner, outer):
@@ -46,7 +50,6 @@ while True:
         elif name == "NO-Safety Vest":
             no_vests.append(b)
 
-    # score every person, keep the worst one
     frame_score = 0
     details = []
     for p in persons:
@@ -64,18 +67,23 @@ while True:
             if no_vest: details.append("no vest")
             if in_zone: details.append("danger zone")
 
-    # smooth over the last 10 frames
     recent.append(frame_score)
     smooth_score = round(sum(recent) / len(recent))
     level = risk_level(smooth_score)
     color = COLORS[level]
 
+    # save serious incidents, at most once every 5 seconds
+    if level in ("HIGH", "CRITICAL") and details:
+        if time.time() - last_log_time > LOG_EVERY:
+            log_event(level, ", ".join(details))
+            last_log_time = time.time()
+            print("SAVED:", level, details)
+
     cv2.putText(annotated, f"RISK: {level}", (20, 50),
                 cv2.FONT_HERSHEY_SIMPLEX, 1.1, color, 3)
-    if smooth_score > 0:
+    if smooth_score > 0 and details:
         cv2.putText(annotated, ", ".join(details), (20, 85),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
-        print(level, smooth_score, details)
 
     cv2.imshow("Safety", annotated)
     if cv2.waitKey(1) & 0xFF == ord("q"):
