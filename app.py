@@ -7,6 +7,7 @@ from ultralytics import YOLO
 
 from db import init_db, log_event, get_events
 from risk import risk_score, risk_level
+from alarm import trigger_alarm
 
 app = Flask(__name__)
 init_db()
@@ -77,6 +78,8 @@ def generate_frames():
             smooth_score = round(sum(recent) / len(recent))
             level = risk_level(smooth_score)
             color = COLORS[level]
+            if level in ("HIGH", "CRITICAL") and details:
+                trigger_alarm(level)
 
             if level in ("HIGH", "CRITICAL") and details:
                 if time.time() - last_log_time > LOG_EVERY:
