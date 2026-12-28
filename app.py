@@ -16,13 +16,15 @@ model = YOLO("best.pt")
 # Restricted zone: left, top, right, bottom
 ZX1, ZY1, ZX2, ZY2 = 320, 0, 640, 480
 
+NEAR_MARGIN = 60    # pixels: how close counts as "near a machine"
+LOG_EVERY = 5       # seconds between saved events
+
 COLORS = {
     "LOW": (0, 200, 0),
     "MEDIUM": (0, 255, 255),
     "HIGH": (0, 165, 255),
     "CRITICAL": (0, 0, 255),
 }
-LOG_EVERY = 5   # seconds between saved events
 
 
 def center_inside(inner, outer):
@@ -31,8 +33,14 @@ def center_inside(inner, outer):
     return outer[0] < cx < outer[2] and outer[1] < cy < outer[3]
 
 
+def boxes_near(a, b, margin):
+    """True if box a touches or is within 'margin' pixels of box b."""
+    return not (a[2] + margin < b[0] or b[2] + margin < a[0] or
+                a[3] + margin < b[1] or b[3] + margin < a[1])
+
+
 def generate_frames():
-    """Read the camera, run the safety checks, and send each frame to the browser."""
+    """Read the camera, run the safety checks, send each frame to the browser."""
     cap = cv2.VideoCapture(0)
     recent = deque(maxlen=10)
     last_log_time = 0
@@ -46,7 +54,7 @@ def generate_frames():
             annotated = results[0].plot()
             cv2.rectangle(annotated, (ZX1, ZY1), (ZX2, ZY2), (0, 0, 255), 3)
 
-            persons, no_helmets, no_vests = [], [], []
+            persons, no_helmets, no_vests, machines = [], [], [], []
             for box in results[0].boxes:
                 name = model.names[int(box.cls)]
                 b = tuple(map(int, box.xyxy[0].tolist()))
@@ -56,6 +64,8 @@ def generate_frames():
                     no_helmets.append(b)
                 elif name == "NO-Safety Vest":
                     no_vests.append(b)
+                elif name in ("machinery", "vehicle"):
+                    machines.append(b)
 
             frame_score = 0
             details = []
@@ -65,23 +75,24 @@ def generate_frames():
                 no_helmet = any(center_inside(h, p) for h in no_helmets)
                 no_vest = any(center_inside(v, p) for v in no_vests)
                 in_zone = ZX1 < cx < ZX2 and ZY1 < cy < ZY2
+                near_machine = any(boxes_near(p, m, NEAR_MARGIN) for m in machines)
 
-                s = risk_score(no_helmet, no_vest, in_zone)
+                s = risk_score(no_helmet, no_vest, in_zone, near_machine)
                 if s > frame_score:
                     frame_score = s
                     details = []
                     if no_helmet: details.append("no helmet")
                     if no_vest: details.append("no vest")
                     if in_zone: details.append("danger zone")
+                    if near_machine: details.append("near machine")
 
             recent.append(frame_score)
             smooth_score = round(sum(recent) / len(recent))
             level = risk_level(smooth_score)
             color = COLORS[level]
-            if level in ("HIGH", "CRITICAL") and details:
-                trigger_alarm(level)
 
             if level in ("HIGH", "CRITICAL") and details:
+                trigger_alarm(level)
                 if time.time() - last_log_time > LOG_EVERY:
                     log_event(level, ", ".join(details))
                     last_log_time = time.time()

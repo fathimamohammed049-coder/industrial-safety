@@ -1,4 +1,4 @@
-def risk_score(no_helmet, no_vest, in_zone):
+def risk_score(no_helmet, no_vest, in_zone, near_machine=False):
     """Give points for each problem. Higher = more dangerous."""
     score = 0
     if no_helmet:
@@ -7,6 +7,8 @@ def risk_score(no_helmet, no_vest, in_zone):
         score += 1
     if in_zone:
         score += 3
+    if near_machine:
+        score += 2
     return score
 
 
@@ -22,15 +24,17 @@ def risk_level(score):
         return "CRITICAL"
 
 
-# This part only runs when you run risk.py directly (a quick self-test)
+# Quick self-test: runs only when you run risk.py directly
 if __name__ == "__main__":
     tests = [
-        (False, False, False, "LOW"),
-        (False, True,  False, "MEDIUM"),
-        (True,  True,  False, "HIGH"),
-        (False, False, True,  "HIGH"),
-        (True,  True,  True,  "CRITICAL"),
+        (False, False, False, False, "LOW"),
+        (False, True,  False, False, "MEDIUM"),
+        (True,  True,  False, False, "HIGH"),
+        (False, False, False, True,  "MEDIUM"),
+        (True,  False, False, True,  "HIGH"),
+        (True,  True,  False, True,  "CRITICAL"),
+        (True,  True,  True,  False, "CRITICAL"),
     ]
-    for helmet, vest, zone, expected in tests:
-        got = risk_level(risk_score(helmet, vest, zone))
-        print("OK  " if got == expected else "FAIL", helmet, vest, zone, "->", got)
+    for helmet, vest, zone, machine, expected in tests:
+        got = risk_level(risk_score(helmet, vest, zone, machine))
+        print("OK  " if got == expected else "FAIL", helmet, vest, zone, machine, "->", got)
